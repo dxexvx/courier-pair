@@ -6,7 +6,9 @@ const fs = require('node:fs/promises');
 const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
+const { setTimeout: sleep } = require('node:timers/promises');
 const { DATA_PORT, RELAY_POOL } = require('./engine.cjs');
+const { WooseoLink, PEER_NAME } = require('./wooseo-link.cjs');
 
 function peerAddress(input) {
   const value = String(input || '').trim();
@@ -29,6 +31,9 @@ function transport(mode, input, bind) {
   if (mode === 'direct') {
     const remote = peerAddress(input);
     addresses = [remote.url]; allowedNetworks = [remote.cidr];
+  } else if (mode === 'wooseo') {
+    addresses = [input]; allowedNetworks = ['127.0.0.1/32'];
+    listeners = ['tcp://127.0.0.1:' + bind.slice(bind.lastIndexOf(':') + 1)];
   } else if (mode === 'internet') {
     addresses = ['dynamic']; listeners.push(RELAY_POOL);
   } else if (mode === 'relay') {
@@ -42,7 +47,7 @@ function transport(mode, input, bind) {
     addresses = [url.href]; listeners = [url.href];
   } else throw new Error('연결 방식을 선택해 주세요.');
   return { addresses, allowedNetworks, options: {
-    listenAddresses: listeners, globalAnnounceEnabled: mode === 'internet', relaysEnabled: mode !== 'direct'
+    listenAddresses: listeners, globalAnnounceEnabled: mode === 'internet', relaysEnabled: mode === 'internet' || mode === 'relay'
   } };
 }
 
@@ -72,9 +77,17 @@ function folder(config, id, label, directory, type, deviceIDs) {
 
 function getPeer(config, self) { return config.devices.find(device => device.deviceID !== self); }
 
+function announcedRelay(listeners) {
+  const raw = listeners.flatMap(item => item.wanAddresses || []).find(address => address.startsWith('relay://'));
+  if (!raw) return '';
+  const url = new URL(raw);
+  return url.searchParams.has('id') ? 'relay://' + url.host + '/?id=' + url.searchParams.get('id') : '';
+}
+
 class Courier {
-  constructor(engine, { privateDir, receiveDir }) {
+  constructor(engine, { privateDir, receiveDir, linkEndpoint }) {
     this.engine = engine;
+    this.link = new WooseoLink(engine, linkEndpoint);
     this.privateDir = privateDir;
     this.receiveDir = receiveDir;
     this.writes = Promise.resolve();
@@ -104,9 +117,45 @@ class Courier {
     return { spool: path.join(this.privateDir, 'outgoing', group), received: path.join(this.receiveDir, group) };
   }
 
+  async invitation() {
+    return this.write(async () => {
+      const { config, peer } = await this.context();
+      const existing = await this.engine.call('GET', 'system/status');
+      let relay = announcedRelay(Object.values(existing.connectionServiceStatus || {}));
+      if (peer && !relay) throw new Error('현재 연결에서 릴레이를 사용할 수 없습니다. 인터넷 자동 방식을 선택하거나 승인을 해제한 뒤 초대를 만드세요.');
+      if (!peer) {
+        const options = { listenAddresses: [RELAY_POOL], relaysEnabled: true, globalAnnounceEnabled: false };
+        await this.engine.call('PATCH', 'config/options', options);
+        try {
+          for (let attempt = 0; !relay && attempt < 90; attempt++) {
+            await sleep(900);
+            const health = await this.engine.call('GET', 'system/status');
+            relay = announcedRelay(Object.values(health.connectionServiceStatus || {}));
+          }
+          if (!relay) throw new Error('공용 릴레이에 접속할 수 없습니다. 허용된 전용 릴레이 주소를 확인해 주세요.');
+          await this.engine.call('PATCH', 'config/options', transport('relay', relay, this.engine.bind).options);
+        } catch (error) {
+          await this.engine.call('PATCH', 'config/options', {
+            listenAddresses: config.options.listenAddresses, relaysEnabled: config.options.relaysEnabled,
+            globalAnnounceEnabled: config.options.globalAnnounceEnabled
+          });
+          throw error;
+        }
+      }
+      return { relay, text: 'CP1|' + this.engine.id + '|' + relay };
+    });
+  }
+
+  async resumeLink() {
+    const { peer } = await this.context();
+    if (peer?.name !== PEER_NAME) return;
+    const address = await this.link.prepare(peer.deviceID);
+    if (peer.addresses[0] !== address) await this.engine.call('PATCH', 'config/devices/' + peer.deviceID, { addresses: [address] });
+    this.link.start();
+  }
+
   async pair(id, rawAddress, mode = 'direct') {
     return this.write(async () => {
-      const network = transport(mode, rawAddress, this.engine.bind);
       const input = String(id || '').trim().toUpperCase().replace(/[\s-]/g, '');
       if (!/^[A-Z2-7]{56}$/.test(input)) throw new Error('상대 화면에 표시된 기기 ID 전체를 입력해 주세요.');
       const checked = await this.engine.call('GET', 'svc/deviceid?id=' + input);
@@ -114,12 +163,14 @@ class Courier {
       const peerID = checked.id;
       const { config, peer } = await this.context();
       if (peer && peer.deviceID !== peerID) throw new Error('현재 기기의 승인을 해제한 뒤 새 기기를 등록해 주세요.');
+      const address = mode === 'wooseo' ? await this.link.prepare(peerID) : rawAddress;
+      const network = transport(mode, address, this.engine.bind);
       const ids = this.ids(peerID);
       const dirs = this.paths(peerID);
       const outbox = path.join(dirs.spool, 'files');
       const inbox = path.join(dirs.received, 'Files');
       await Promise.all([fs.mkdir(outbox, { recursive: true, mode: 0o700 }), fs.mkdir(inbox, { recursive: true, mode: 0o700 })]);
-      const remote = { ...(peer || config.defaults.device), deviceID: peerID, name: 'Courier Pair',
+      const remote = { ...(peer || config.defaults.device), deviceID: peerID, name: mode === 'wooseo' ? PEER_NAME : 'Courier Pair',
         addresses: network.addresses, allowedNetworks: network.allowedNetworks, autoAcceptFolders: false, introducer: false };
       Object.assign(config.options, network.options);
       config.devices = config.devices.filter(item => item.deviceID === this.engine.id).concat(remote);
@@ -129,6 +180,8 @@ class Courier {
           folder(config, ids.inbox, 'Files', inbox, 'receiveonly', deviceIDs));
       }
       await this.engine.call('PUT', 'config', config);
+      if (mode === 'wooseo') this.link.start();
+      else this.link.stop();
     });
   }
 
@@ -137,6 +190,7 @@ class Courier {
       const { config } = await this.context();
       config.devices = config.devices.filter(d => d.deviceID === this.engine.id);
       config.folders = [];
+      this.link.stop();
       Object.assign(config.options, { listenAddresses: [this.engine.bind], relaysEnabled: false, globalAnnounceEnabled: false });
       await this.engine.call('PUT', 'config', config);
     });
@@ -237,12 +291,7 @@ class Courier {
     const { config, peer, ids } = await this.context();
     const health = await this.engine.call('GET', 'system/status');
     const listeners = Object.values(health.connectionServiceStatus || {});
-    const relayContact = listeners.flatMap(item => item.wanAddresses || []).find(address => address.startsWith('relay://'));
-    let relayAddress = '';
-    if (relayContact) {
-      const url = new URL(relayContact);
-      if (url.searchParams.has('id')) relayAddress = 'relay://' + url.host + '/?id=' + url.searchParams.get('id');
-    }
+    const relayAddress = announcedRelay(listeners);
     const addresses = Object.values(os.networkInterfaces()).flat().filter(n => n && !n.internal &&
       (n.family === 'IPv4' || (n.family === 'IPv6' && !n.address.startsWith('fe80:')))).map(n => n.address);
     const result = { id: this.engine.id, addresses, port: this.engine.dataPort,
@@ -259,7 +308,7 @@ class Courier {
     const pull = config.folders.find(f => f.id.startsWith(ids.pull));
     const receiving = pull ? await this.engine.call('GET', 'db/status?folder=' + pull.id) : null;
     return { ...result, peer: {
-      id: peer.deviceID, mode: peer.addresses[0] === 'dynamic' ? 'internet' : peer.addresses[0].startsWith('relay://') ? 'relay' : 'direct',
+      id: peer.deviceID, mode: peer.name === PEER_NAME ? 'wooseo' : peer.addresses[0] === 'dynamic' ? 'internet' : peer.addresses[0].startsWith('relay://') ? 'relay' : 'direct',
       address: peer.addresses[0].replace(/^tcp:\/\//, ''), connected, viaRelay: /relay/i.test(connection?.type || ''),
       outgoing: { percent: completion.completion, bytes: completion.globalBytes, items: completion.globalItems,
         need: completion.needItems, valid: connected && completion.remoteState === 'valid' },

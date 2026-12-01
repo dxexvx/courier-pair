@@ -48,9 +48,23 @@ async function main() {
       return;
     }
     const b = await launch('mac-or-windows-b');
-    await approve(a, b);
-    await approve(b, a);
-    await a.page.locator('#conn').filter({ hasText: '직접 연결됨' }).waitFor({ timeout: 45000 });
+    const viaInvite = process.env.COURIER_QA_USE_INVITE === '1';
+    if (viaInvite) {
+      await a.instance.evaluate(({ clipboard }) => { clipboard.writeText = value => { globalThis.testInvite = value; }; });
+      await a.page.locator('#invite').click();
+      await a.page.locator('#message').filter({ hasText: '초대를 복사했습니다' }).waitFor({ timeout: 100000 });
+      const invite = await a.instance.evaluate(() => globalThis.testInvite);
+      await b.page.locator('#peer-id').fill(invite);
+      assert.equal(await b.page.locator('#peer-id').inputValue(), a.id);
+      await b.page.locator('#pair-submit').click();
+      await b.page.locator('#unpair').waitFor();
+      await a.page.locator('#peer-id').fill(b.id);
+      await a.page.locator('#pair-submit').click();
+    } else {
+      await approve(a, b);
+      await approve(b, a);
+    }
+    await a.page.locator('#conn').filter({ hasText: viaInvite ? '릴레이 연결됨' : '직접 연결됨' }).waitFor({ timeout: 90000 });
     await a.page.getByRole('button', { name: '파일 전송' }).click();
     const file = path.join(root, 'hello.txt');
     await fs.writeFile(file, 'native picker and encrypted transport');
@@ -79,7 +93,7 @@ async function main() {
     await b.page.getByRole('button', { name: 'Documents 받기' }).click({ timeout: 45000 });
     await b.page.locator('#pull-label').filter({ hasText: '저장된 파일 1개' }).waitFor({ timeout: 45000 });
     await snap(b.page, 'sync');
-    console.log('Two native windows approved identities, sent a file, and accepted a folder; received bytes matched.');
+    console.log('Two native windows approved identities, sent a file, and accepted a folder; received bytes matched. Connection: ' + (viaInvite ? 'relay invitation' : 'direct'));
   } finally {
     for (const instance of apps.reverse()) {
       const child = instance.process();

@@ -98,8 +98,10 @@ async function profile(binary, home, port, bind) {
   const internet = paired && field(options, 'globalAnnounceEnabled') === 'true';
   const relay = paired && listeners.map(el => el.textContent).find(address => address.startsWith('relay://'));
   for (const el of listeners) options.removeChild(el);
+  const wooseo = Array.from(root.childNodes).some(node => node.nodeName === 'device' && node.getAttribute('name') === require('./wooseo-link.cjs').PEER_NAME);
+  const localBind = 'tcp://127.0.0.1:' + bind.slice(bind.lastIndexOf(':') + 1);
   const fixed = {
-    listenAddress: relay || bind, globalAnnounceEnabled: internet, localAnnounceEnabled: false,
+    listenAddress: wooseo ? localBind : relay || bind, globalAnnounceEnabled: internet, localAnnounceEnabled: false,
     relaysEnabled: Boolean(internet || relay), natEnabled: false, startBrowser: false, crashReportingEnabled: false,
     urAccepted: -1, autoUpgradeIntervalH: 0, reconnectionIntervalS: 5,
     stunKeepaliveStartS: 0, stunKeepaliveMinS: 0

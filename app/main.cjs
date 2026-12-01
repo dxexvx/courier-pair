@@ -19,12 +19,15 @@ function ready() {
     await prepared;
     if (quitting) throw new Error('앱을 종료하는 중입니다.');
     if (!await storage.available()) {
+      courier.link.stop();
       await engine.stop();
       throw new Error('지정한 수신 드라이브를 연결해 주세요. 연결되면 자동으로 이어집니다.');
     }
     if (!engine.child || engine.child.exitCode !== null || engine.child.signalCode !== null) {
+      courier.link.stop();
       await engine.stop();
       await engine.start();
+      try { await courier.resumeLink(); } catch (err) { await engine.stop(); throw err; }
     }
   });
   lifecycle = next.catch(() => {});
@@ -73,6 +76,11 @@ const commands = {
   },
   pair: (_event, id, address, mode) => courier.pair(id, address, mode),
   copyID: () => clipboard.writeText(engine.id),
+  copyInvitation: async () => {
+    const invite = await courier.invitation();
+    clipboard.writeText(invite.text);
+    return invite.relay;
+  },
   copyRelay: async () => {
     const { relayAddress } = await courier.status();
     if (!relayAddress) throw new Error('릴레이 연결을 준비하고 있습니다.');
@@ -156,6 +164,6 @@ else {
     event.preventDefault();
     quitting = true;
     clearInterval(monitor);
-    lifecycle.then(() => courier?.writes).then(() => engine.stop()).finally(() => app.quit());
+    lifecycle.then(() => courier?.writes).then(() => { courier?.link.stop(); return engine.stop(); }).finally(() => app.quit());
   });
 }

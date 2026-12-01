@@ -7,7 +7,7 @@ const pages = {
   files: ['파일 전송', '승인한 기기와 파일을 주고받습니다.'],
   sync: ['폴더 동기화', '공유할 폴더와 원본에서 변경을 확인할 주기를 정하세요.']
 };
-let view = 'pair', state, busy = false, refreshing = false, lastPeer, initialized = false, intervalKey, noticeTimer;
+let view = 'pair', state, busy = false, refreshing = false, lastPeer, initialized = false, intervalKey, noticeTimer, lastStatusError;
 
 function navigate(next) {
   view = next;
@@ -25,11 +25,13 @@ $('go-pair').onclick = () => navigate('pair');
 function mode() { return document.querySelector('input[name=mode]:checked').value; }
 function showMode() {
   const value = mode();
-  $('address-row').hidden = value === 'internet';
-  $('address').required = value !== 'internet';
+  const addressNeeded = value === 'direct' || value === 'relay';
+  $('address-row').hidden = !addressNeeded;
+  $('address').required = addressNeeded;
   $('address-row').querySelector('label').textContent = value === 'relay' ? '릴레이 주소' : '상대 IP 주소';
   $('address').placeholder = value === 'relay' ? 'relay://host:22067/?id=…' : '192.0.2.10';
   $('mode-help').textContent = { internet: '서로 다른 네트워크에서도 기기 ID로 연결합니다. 직접 연결이 어려우면 암호화된 데이터를 공용 릴레이로 전송합니다.',
+    wooseo: '등록된 맥과 상대 기기에서 이 방식을 선택하고 기기 ID를 교환하세요. 두 기기가 켜져 있는 동안 우서를 통해 전송합니다.',
     direct: '같은 네트워크나 VPN에서 도달할 수 있는 상대 IP를 입력하세요.',
     relay: '두 기기에서 운영자가 제공한 동일한 릴레이 주소를 입력하세요.' }[value];
 }
@@ -64,8 +66,9 @@ function render() {
   const id = peer?.id || '';
   $('local-id').textContent = state.id;
   $('local-ip').textContent = state.addresses.length ? state.addresses.join('  ·  ') : '네트워크에 연결해 주세요.';
-  $('conn').textContent = peer?.connected ? (peer.viaRelay ? '릴레이 연결됨' : '직접 연결됨') : state.listenError ? '연결 경로 확인 필요' : peer ? '상대 승인·연결 대기' : '연결할 기기 없음';
-  $('conn-detail').textContent = peer?.mode === 'internet' ? '인터넷 자동' : peer?.mode === 'relay' ? '지정 릴레이' : peer?.address || 'TCP ' + state.port;
+  const connectedLabel = peer?.mode === 'wooseo' ? '우서 경유 연결됨' : peer?.viaRelay ? '릴레이 연결됨' : '직접 연결됨';
+  $('conn').textContent = peer?.connected ? connectedLabel : state.listenError ? '연결 경로 확인 필요' : peer ? '상대 승인·연결 대기' : '연결할 기기 없음';
+  $('conn-detail').textContent = peer?.mode === 'wooseo' ? '우서 HTTPS' : peer?.mode === 'internet' ? '인터넷 자동' : peer?.mode === 'relay' ? '지정 릴레이' : peer?.address || 'TCP ' + state.port;
   document.body.classList.toggle('connected', !!peer?.connected);
   $('pair-submit').textContent = peer ? '연결 정보 저장' : '이 기기에서 승인';
   $('peer-id').readOnly = !!peer;
@@ -132,11 +135,14 @@ async function refresh() {
     const result = await api.status();
     if (result.error) throw new Error(result.error);
     state = result.value;
+    if (lastStatusError && $('message').textContent === lastStatusError) notice('');
+    lastStatusError = '';
     if (!initialized) { initialized = true; navigate(state.peer ? 'files' : 'pair'); }
     render();
     if (state.listenError && !state.peer?.connected) notice('연결 경로를 준비하고 있습니다. 계속 대기하면 선택한 IP 또는 릴레이에 접속할 수 있는지 확인해 주세요.', true);
   } catch (err) {
     $('conn').textContent = '엔진 연결 확인 필요';
+    lastStatusError = err.message;
     notice(err.message, true);
   } finally { refreshing = false; }
 }
@@ -162,6 +168,21 @@ $('pair-form').onsubmit = event => {
   act(() => api.pair($('peer-id').value, $('address').value, mode()), '이 기기에 등록했습니다. 상대 화면에서도 이 기기를 승인해 주세요.');
 };
 $('copy').onclick = () => act(() => api.copyID(), '기기 ID를 복사했습니다.');
+$('invite').onclick = () => {
+  notice('인터넷 초대에 사용할 릴레이를 확인하고 있습니다.');
+  act(() => api.copyInvitation(), address => {
+    document.querySelector('input[name=mode][value=relay]').checked = true;
+    $('address').value = address; showMode();
+    return '초대를 복사했습니다. 상대에게 전달하고 상대 기기 ID를 받아 승인하세요.';
+  });
+};
+$('peer-id').oninput = () => {
+  const match = $('peer-id').value.trim().match(/^CP1\|([A-Z2-7-]{63})\|(relay:\/\/[^\s|]+)$/);
+  if (!match) return;
+  document.querySelector('input[name=mode][value=relay]').checked = true;
+  $('peer-id').value = match[1]; $('address').value = match[2]; showMode();
+  notice('초대의 기기 ID와 릴레이를 입력했습니다. 상대의 ID를 확인한 뒤 승인하세요.');
+};
 $('copy-relay').onclick = () => act(() => api.copyRelay(), '양쪽에서 지정할 릴레이 주소를 복사했습니다.');
 $('choose-storage').onclick = () => act(() => api.chooseStorage());
 $('startup').onchange = () => {

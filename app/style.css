@@ -61,4 +61,6 @@ input[type=radio] { accent-color:#205a46; margin:0; }
 #mode-help { font-size:13px; margin:4px 0 8px; }
 #relay-help { border-top:1px solid #e2e8e2; margin-top:15px; padding-top:10px; }
 #relay-help p { font-size:13px; margin:0; }
+.invite { display:flex; align-items:center; flex-wrap:wrap; gap:6px 12px; margin-top:12px; }
+.invite p { font-size:13px; margin:0; flex:1; min-width:160px; }
 @media(max-width:800px){body{grid-template-columns:165px minmax(0,1fr)}aside{padding:26px 10px 16px}.brand{margin-left:0;gap:4px}.brand strong{font-size:16px}main{padding:26px 20px}nav button{padding:9px 11px}.panel{padding:16px 18px}}

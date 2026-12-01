@@ -24,15 +24,17 @@
     <section id="pair" aria-label="기기 연결">
       <div class="panel"><h2>이 기기의 연결 정보</h2>
         <dl><dt>IP 주소</dt><dd id="local-ip">확인 중…</dd><dt>기기 ID</dt><dd><code id="local-id">확인 중…</code><button id="copy" class="link">ID 복사</button></dd></dl>
+        <div class="invite"><button id="invite" class="secondary">인터넷 초대 복사</button><p>공용 릴레이에 접속해 이 기기 ID와 릴레이 주소를 함께 복사합니다.</p></div>
       </div>
       <form class="panel" id="pair-form"><h2>상대 기기</h2>
         <fieldset><legend>연결 방식</legend><div class="modes">
+          <label><input name="mode" type="radio" value="wooseo">우서 HTTPS</label>
           <label><input name="mode" type="radio" value="internet" checked>인터넷 자동</label>
           <label><input name="mode" type="radio" value="direct">직접 IP</label>
           <label><input name="mode" type="radio" value="relay">지정 릴레이</label>
         </div></fieldset><p id="mode-help"></p>
         <div id="address-row" hidden><label for="address">상대 IP 주소</label><input id="address" type="text" placeholder="192.0.2.10" spellcheck="false"></div>
-        <label for="peer-id">상대 기기 ID</label><input id="peer-id" type="text" placeholder="상대 화면에서 복사한 기기 ID" spellcheck="false" autocomplete="off" required>
+        <label for="peer-id">상대 기기 ID 또는 인터넷 초대</label><input id="peer-id" type="text" placeholder="상대 화면에서 복사한 ID 또는 초대 붙여넣기" spellcheck="false" autocomplete="off" required>
         <div class="buttons"><button id="pair-submit" class="primary" type="submit">이 기기에서 승인</button><button id="unpair" class="link danger" type="button" hidden>승인 해제</button></div>
         <div id="relay-help" hidden><p>자동 연결이 오래 걸리면 한쪽의 릴레이 주소를 복사해 양쪽의 지정 릴레이에 입력하세요.</p><button type="button" id="copy-relay" class="link">현재 릴레이 주소 복사</button></div>
       </form>

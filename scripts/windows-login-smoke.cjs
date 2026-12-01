@@ -4,6 +4,7 @@
 const { _electron: electron } = require('playwright-core');
 const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
+const { createHash } = require('node:crypto');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
@@ -77,8 +78,11 @@ async function main() {
     await page.locator('#conn').filter({ hasText: '직접 연결됨' }).waitFor({ timeout: 60000 });
     await page.locator('#inbox-count').filter({ hasText: '저장된 파일 1개' }).waitFor({ timeout: 45000 });
     const inbox = await page.locator('#inbox-label').textContent();
-    assert.ok(path.resolve(inbox).startsWith(path.resolve(testDownload) + path.sep));
-    assert.equal(await fs.readFile(path.join(inbox, queued.batch, 'after-login.msg'), 'utf8'), 'queued while receiver was closed');
+    const deviceFolder = createHash('sha256').update(peer.id).digest('hex').slice(0, 16);
+    const expectedInbox = path.join(testDownload, 'Courier Pair', deviceFolder, 'Files');
+    const [shown, expected] = await Promise.all([inbox, expectedInbox].map(p => fs.stat(p, { bigint: true })));
+    assert.deepEqual([shown.dev, shown.ino], [expected.dev, expected.ino]);
+    assert.equal(await fs.readFile(path.join(expectedInbox, queued.batch, 'after-login.msg'), 'utf8'), 'queued while receiver was closed');
     await page.getByRole('button', { name: '기기 연결' }).click();
     await page.locator('#startup').uncheck();
     await page.locator('#message').filter({ hasText: '자동 시작을 껐습니다' }).waitFor();

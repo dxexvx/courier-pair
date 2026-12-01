@@ -12,13 +12,15 @@ const { Courier } = require('../app/courier.cjs');
 
 async function main() {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'courier-relay-test-'));
+  const receiver = process.env.COURIER_RELAY_TEST_DIR ?
+    await fs.mkdtemp(path.join(process.env.COURIER_RELAY_TEST_DIR, 'relay-receive-')) : path.join(root, 'receiver');
   const participants = [];
   async function client(name) {
     const profile = path.join(root, name, 'profile');
     const engine = new Engine({ home: path.join(profile, 'engine'), dataPort: await freePort(), listenIP: '127.0.0.1',
       binary: path.resolve('vendor', process.platform + '-' + process.arch, process.platform === 'win32' ? 'syncthing.exe' : 'syncthing') });
     participants.push(engine); await engine.start();
-    return new Courier(engine, { privateDir: profile, receiveDir: path.join(root, name, 'inbox') });
+    return new Courier(engine, { privateDir: profile, receiveDir: name === 'b' ? receiver : path.join(root, name, 'inbox') });
   }
   async function wait(label, check, timeout) {
     const until = Date.now() + timeout;
@@ -34,15 +36,9 @@ async function main() {
     const fixed = process.argv[2] === '--fixed';
     let uri = '';
     if (fixed) {
-      // Let the official pool choose a reachable relay, then use its pinned address on both peers.
-      await a.pair(b.engine.id, '', 'internet');
-      uri = await wait('official relay selection', async () => {
-        const health = await a.engine.call('GET', 'system/status');
-        const raw = Object.values(health.connectionServiceStatus).flatMap(s => s.wanAddresses || []).find(s => s.startsWith('relay://'));
-        if (!raw) return false;
-        const url = new URL(raw);
-        return 'relay://' + url.host + '/?id=' + url.searchParams.get('id');
-      }, 120000);
+      const invitation = await a.invitation();
+      assert.equal(invitation.text, 'CP1|' + a.engine.id + '|' + invitation.relay);
+      uri = invitation.relay;
     }
     for (const [me, other] of [[a, b], [b, a]]) {
       await me.pair(other.engine.id, uri, fixed ? 'relay' : 'internet');
@@ -54,18 +50,24 @@ async function main() {
       return state.connected && state.viaRelay;
     }, 300000);
     const payload = randomBytes(3 * 1024 * 1024);
-    const source = path.join(root, 'sample.msg');
+    const mail = path.join(root, 'mail');
+    await fs.mkdir(mail);
+    const source = path.join(mail, 'sample.msg');
     await fs.writeFile(source, payload);
-    const delivery = await a.sendFiles([source]);
-    const incoming = path.join((await b.status()).peer.inboxPath, delivery.batch, 'sample.msg');
+    await a.publish(mail, 1);
+    const offer = await wait('remote folder offer', async () => (await b.status()).peer.offers[0], 45000);
+    await b.accept(offer.id);
+    const incoming = path.join((await b.status()).peer.pull.path, 'sample.msg');
+    assert.ok(incoming.startsWith(receiver + path.sep));
     await wait('relay file delivery', () => fs.stat(incoming).catch(() => false), 90000);
     const hash = bytes => createHash('sha256').update(bytes).digest('hex');
     assert.equal(hash(await fs.readFile(incoming)), hash(payload));
     assert.equal((await b.status()).peer.viaRelay, true);
-    console.log((fixed ? 'Pinned relay' : 'Public discovery and relay') + ': 3 MiB sample.msg matched SHA-256 over an observed relay connection.');
+    console.log((fixed ? 'Pinned relay invitation' : 'Public discovery and relay') + ': 3 MiB sample.msg folder sync matched SHA-256 over an observed relay connection.');
   } finally {
     await Promise.all(participants.map(e => e.stop()));
     await fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
+    if (process.env.COURIER_RELAY_TEST_DIR) await fs.rm(receiver, { recursive: true, force: true });
   }
 }
 main().catch(e => { console.error(e.message); process.exitCode = 1; });
