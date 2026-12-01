@@ -1,0 +1,14 @@
+node_modules/
+vendor/
+out/
+.build/
+design-qa/
+.DS_Store
+Thumbs.db
+.env
+.env.*
+*.pem
+*.key
+*.p12
+config.xml*
+__pycache__/

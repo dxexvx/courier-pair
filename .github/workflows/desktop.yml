@@ -1,0 +1,75 @@
+name: Desktop clients
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            target: darwin-arm64
+          - os: windows-latest
+            target: win32-x64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - run: npm ci --no-audit --no-fund
+      - run: python scripts/engine.py ${{ matrix.target }}
+      - run: npm test
+      - run: npm run package -- ${{ matrix.target }}
+      - if: runner.os == 'macOS'
+        run: node scripts/ui-smoke.cjs "out/Courier Pair-darwin-arm64/Courier Pair.app/Contents/MacOS/Courier Pair"
+      - if: runner.os == 'Windows'
+        run: node scripts/windows-login-smoke.cjs "out/Courier Pair-win32-x64/Courier Pair.exe"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ matrix.target }}
+          path: |
+            out/*.zip
+            out/*.zip.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          path: bundles
+          merge-multiple: true
+      - name: Verify archives and publish release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="v$(node -p "require('./package.json').version")"
+          cd bundles
+          sha256sum -c ./*.zip.sha256
+          cat ./*.zip.sha256 > SHA256SUMS.txt
+          if gh release view "$version" --json tagName >/dev/null 2>&1; then
+            echo "This version already exists. Existing assets are preserved."
+            exit 0
+          fi
+          gh release create "$version" ./*.zip SHA256SUMS.txt --target "$GITHUB_SHA" --title "Courier Pair $version" --notes "macOS용 ZIP 또는 Windows용 ZIP을 다운로드하세요. 연결과 자동 시작 설정은 README에 있습니다."

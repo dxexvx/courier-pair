@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Courier Pair</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="renderer.js" defer></script>
+</head>
+<body>
+  <aside>
+    <div class="brand"><img src="icon.png" alt=""><strong>Courier Pair</strong></div>
+    <nav aria-label="메뉴">
+      <button data-view="files"><span aria-hidden="true">↗</span>파일 전송</button>
+      <button data-view="sync"><span aria-hidden="true">⇄</span>폴더 동기화</button>
+      <button data-view="pair" aria-current="page"><span aria-hidden="true">⌘</span>기기 연결</button>
+    </nav>
+    <div class="connection"><span class="led"></span><div><b id="conn">엔진 시작 중</b><small id="conn-detail"></small></div></div>
+  </aside>
+  <main>
+    <header><h1 id="title">기기 연결</h1><p id="intro">상대 화면의 기기 ID를 확인하고 두 기기에서 각각 승인하세요.</p></header>
+    <div id="message" role="status" hidden></div>
+    <section id="pair" aria-label="기기 연결">
+      <div class="panel"><h2>이 기기의 연결 정보</h2>
+        <dl><dt>IP 주소</dt><dd id="local-ip">확인 중…</dd><dt>기기 ID</dt><dd><code id="local-id">확인 중…</code><button id="copy" class="link">ID 복사</button></dd></dl>
+      </div>
+      <form class="panel" id="pair-form"><h2>상대 기기</h2>
+        <fieldset><legend>연결 방식</legend><div class="modes">
+          <label><input name="mode" type="radio" value="internet" checked>인터넷 자동</label>
+          <label><input name="mode" type="radio" value="direct">직접 IP</label>
+          <label><input name="mode" type="radio" value="relay">지정 릴레이</label>
+        </div></fieldset><p id="mode-help"></p>
+        <div id="address-row" hidden><label for="address">상대 IP 주소</label><input id="address" type="text" placeholder="192.0.2.10" spellcheck="false"></div>
+        <label for="peer-id">상대 기기 ID</label><input id="peer-id" type="text" placeholder="상대 화면에서 복사한 기기 ID" spellcheck="false" autocomplete="off" required>
+        <div class="buttons"><button id="pair-submit" class="primary" type="submit">이 기기에서 승인</button><button id="unpair" class="link danger" type="button" hidden>승인 해제</button></div>
+        <div id="relay-help" hidden><p>자동 연결이 오래 걸리면 한쪽의 릴레이 주소를 복사해 양쪽의 지정 릴레이에 입력하세요.</p><button type="button" id="copy-relay" class="link">현재 릴레이 주소 복사</button></div>
+      </form>
+      <div class="panel"><h2>수신 위치</h2><p id="receive-root"></p><button id="choose-storage" class="secondary">저장 위치 선택</button></div>
+      <div class="panel" id="startup-panel" hidden><h2>Windows 시작</h2>
+        <label class="toggle"><input type="checkbox" id="startup">로그인할 때 Courier Pair 자동 시작</label>
+        <p id="startup-help">최소화 상태로 열고 기존 연결과 폴더 동기화를 이어갑니다.</p>
+      </div>
+    </section>
+    <section id="files" aria-label="파일 전송" hidden>
+      <div class="panel"><h2>파일 보내기</h2><p>선택한 파일을 묶어서 보냅니다. 연결이 끊기면 다음 연결에서 이어집니다.</p>
+        <button id="send" class="primary">파일 선택해 보내기</button>
+        <div class="metric"><span>상대 기기 수신 상태</span><b id="delivery">연결 전</b></div>
+        <progress id="progress" max="100" value="0" aria-label="상대 기기 수신 진행률"></progress>
+      </div>
+      <div class="panel"><h2>받은 파일</h2><p id="inbox-label">연결 후 저장 폴더가 표시됩니다.</p>
+        <div class="buttons"><button id="inbox-open" class="secondary">받은 폴더 열기</button><span id="inbox-count"></span></div>
+      </div>
+    </section>
+    <section id="sync" aria-label="폴더 동기화" hidden>
+      <div class="panel"><h2>내 폴더 보내기</h2><p id="publish-path">원본 폴더에서 변경된 파일을 주기적으로 찾아 보냅니다.</p>
+        <fieldset><legend>원본 확인 주기</legend><div id="intervals"></div></fieldset>
+        <div class="buttons"><button id="publish" class="primary">원본 폴더 선택</button><button id="stop-publish" class="link danger" hidden>공유 중지</button></div>
+      </div>
+      <div class="panel"><h2>상대 폴더 받기</h2><p id="pull-label">상대 기기에서 원본 폴더를 공유하면 여기에 표시됩니다.</p>
+        <div class="buttons" id="offers"></div>
+        <div class="buttons" id="pull-actions" hidden><button id="pull-open" class="secondary">동기화 폴더 열기</button><button id="stop-pull" class="link danger">수신 중지</button></div>
+      </div>
+    </section>
+    <div id="pair-hint" class="hint" hidden>파일을 주고받으려면 먼저 상대 기기를 승인하세요. <button id="go-pair" class="link">기기 연결 열기</button></div>
+  </main>
+</body>
+</html>

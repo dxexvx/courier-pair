@@ -1,0 +1,23 @@
+{
+  "name": "courier-pair",
+  "productName": "Courier Pair",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Direct file delivery and scheduled folder sync between paired desktop devices.",
+  "main": "app/main.cjs",
+  "author": "dxexvx",
+  "scripts": {
+    "start": "electron .",
+    "engine": "python3 scripts/engine.py",
+    "test": "node --test test/*.test.cjs",
+    "package": "node scripts/package.mjs"
+  },
+  "dependencies": {
+    "@xmldom/xmldom": "0.9.12"
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.1",
+    "electron": "45.5.0",
+    "playwright-core": "1.65.1"
+  }
+}
