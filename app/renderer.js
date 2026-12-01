@@ -7,7 +7,7 @@ const pages = {
   files: ['파일 전송', '승인한 기기와 파일을 주고받습니다.'],
   sync: ['폴더 동기화', '공유할 폴더와 원본에서 변경을 확인할 주기를 정하세요.']
 };
-let view = 'pair', state, busy = false, refreshing = false, lastPeer, initialized = false, intervalKey, noticeTimer, lastStatusError;
+let view = 'pair', state, busy = false, refreshing = false, lastPeer, initialized = false, intervalKey, noticeTimer, lastStatusError, pendingStartup;
 
 function navigate(next) {
   view = next;
@@ -83,7 +83,7 @@ function render() {
   $('relay-help').hidden = !state.relayAddress || peer?.mode !== 'internet' || peer.connected;
   $('receive-root').textContent = state.receiveRoot;
   $('startup-panel').hidden = state.windowsStartup == null;
-  $('startup').checked = !!state.windowsStartup;
+  $('startup').checked = pendingStartup ?? !!state.windowsStartup;
   $('startup').disabled = busy;
   $('startup-help').textContent = state.startupError || '최소화 상태로 열고 기존 연결과 폴더 동기화를 이어갑니다.';
   for (const button of document.querySelectorAll('main button:not(#go-pair)')) button.disabled = busy;
@@ -187,7 +187,11 @@ $('copy-relay').onclick = () => act(() => api.copyRelay(), '양쪽에서 지정�
 $('choose-storage').onclick = () => act(() => api.chooseStorage());
 $('startup').onchange = () => {
   const enabled = $('startup').checked;
-  act(() => api.setStartup(enabled), enabled ? 'Windows 자동 시작을 켰습니다.' : 'Windows 자동 시작을 껐습니다.');
+  pendingStartup = enabled;
+  act(() => api.setStartup(enabled), enabled ? 'Windows 자동 시작을 켰습니다.' : 'Windows 자동 시작을 껐습니다.').finally(() => {
+    pendingStartup = undefined;
+    if (state) render();
+  });
 };
 $('unpair').onclick = () => act(() => api.unpair());
 $('send').onclick = () => act(() => api.send(), result => '파일 ' + result.count + '개를 전송 목록에 추가했습니다.');
